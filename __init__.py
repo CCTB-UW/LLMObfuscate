@@ -3,7 +3,7 @@ from flask import Blueprint, render_template, request
 from CTFd.plugins.LuaUtils import (
     ConfigPanel,
     _LuaAsset,
-    insert_in_element,
+    patch_html,
     run_after_route,
 )
 from CTFd.utils import get_config, set_config
@@ -18,6 +18,30 @@ inlineTranslation = Blueprint(
     template_folder="templates",
     static_folder="staticAssets",
 )
+
+def hide_in_paragraphs(text):
+    """
+    Patch operation: put an invisible span holding `text` into the middle of
+    every paragraph of the challenge description.
+    """
+    def operation(soup):
+        for p in soup.select(".challenge-desc p"):
+            strings = [s for s in p.find_all(string=True) if s.strip()]
+            span = soup.new_tag("span", style="font-size:0px; text-align: center;")
+            span.string = text
+            if not strings:
+                p.append(span)
+                continue
+            # the text node holding the paragraph's middle character
+            midpoint = sum(len(s) for s in strings) // 2
+            for node in strings:
+                if midpoint <= len(node):
+                    break
+                midpoint -= len(node)
+            node.replace_with(node[:midpoint], span, node[midpoint:])
+
+    return operation
+
 
 def load(app):
 
@@ -56,9 +80,9 @@ def load(app):
         if not body.get("success") or not isinstance(data, dict) or "view" not in data:
             return None
 
-        modified = insert_in_element(data['view'],"<span style='font-size:0px; text-align: center; hidden'>"+get_config("LLMObfuscationPrompt")+"</span>", "challenge-desc")
-        if modified:
-            data['view'] = modified
+        data["view"] = patch_html(
+            data["view"], [hide_in_paragraphs(get_config("LLMObfuscationPrompt"))]
+        )
 
         return {"success": True, "data": data}
     
